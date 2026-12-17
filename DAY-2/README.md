@@ -1,350 +1,384 @@
-# Day 1 – RISC-V ISA Fundamentals and GNU Compiler Toolchain
+# Day 2 – Understanding ABI and the Fundamentals of Verification
 
 ## Overview
 
-The first day introduced the RISC-V instruction set architecture, the relationship between software and hardware, the GNU compiler toolchain, functional instruction-set simulation, and 64-bit integer formats. The practical exercises were carried out in a preconfigured Linux environment on GitHub Codespaces.
+Day 2 covered the Application Binary Interface (ABI), RISC-V register conventions, memory organization, instruction formats, and communication between C programs and assembly routines. Practical exercises were performed using the RISC-V GNU toolchain and Spike simulator within GitHub Codespaces.
 
-## 1. RISC-V Fundamentals
+## Table of Contents
 
-### 1.1 Instruction Set Architecture (ISA)
+- [1. Application Binary Interface](#1-application-binary-interface)
+- [2. Practical Implementation Using ABI Function Calls](#2-practical-implementation-using-abi-function-calls)
+- [3. Introduction to Basic Verification](#3-introduction-to-basic-verification)
+- [Tools Used](#tools-used)
+- [Learning Outcomes](#learning-outcomes)
 
-RISC-V is an open, modular instruction set architecture (ISA) built around Reduced Instruction Set Computer principles. An ISA specifies the instructions available to software, the programmer-visible registers, and the expected architectural behavior of a processor.
+---
 
-It acts as the interface between software and hardware. It does not prescribe the internal microarchitecture used to implement a processor. The RV64I base integer ISA supports 64-bit integer operations and follows a load-store design.
+## 1. Application Binary Interface
 
-### 1.2 Relationship between ISA, RTL and physical design
+### 1.1 Understanding API, ABI and ISA
 
-A processor moves through several implementation stages:
+The Application Binary Interface (ABI) establishes rules that enable independently compiled software components to work together. It defines how functions exchange arguments, return results, use registers, manage the stack, and represent data.
 
-1. **ISA specification** – defines the instructions and architectural behavior.
-2. **Microarchitecture** – determines how the processor carries out those instructions internally.
-3. **RTL design** – describes the hardware behavior using a register-transfer-level language.
-4. **Logic synthesis** – converts RTL into a network of logic elements.
-5. **Standard-cell mapping** – maps the logic into cells from a technology library.
-6. **Physical design** – places the cells and routes the required connections.
+The API, ABI, ISA and RTL represent different levels of interaction between software and hardware.
 
-RTL expresses register-level hardware behavior. A synthesized netlist represents the circuit as connected logic cells, while the physical layout represents the placement and interconnection of those cells.
-
-The training material used PicoRV32 as an RTL example. PicoRV32 is a 32-bit processor, while the disassembly example discussed in the material is for RV64. They illustrate different abstraction-level concepts; the RV64 executable was not run on PicoRV32. RTL implementation and physical layout were discussed conceptually and were not part of the practical work in this lab.
-
-### 1.3 Software-to-hardware execution path
-
-A typical C program passes through the following toolchain stages:
-
-```text
-C source
-   ↓
-Preprocessor
-   ↓
-Compiler
-   ↓
-Assembly source
-   ↓
-Assembler
-   ↓
-Object file
-   ↓
-Linker
-   ↓
-Executable
-```
-
-The compiler translates C code into assembly language. The assembler converts assembly instructions into machine-code representations and creates object files. The linker combines object files and required libraries, resolves symbol references, and produces the final executable.
-
-System software supports applications by providing services such as input/output and memory management.
-
-## 2. RISC-V Software Toolchain Experiments
-
-### 2.1 Native C program – Sum of natural numbers
-
-The first practical exercise was a C program that reads an integer `N` and calculates the sum of all integers from 1 through `N`.
-
-```c
-#include <stdio.h>
-
-int main()
-{
-    int i, sum = 0, n;
-
-    printf("Enter n value : ");
-    scanf("%d", &n);
-
-    for (i = 1; i <= n; i++)
-        sum = sum + i;
-
-    printf("Sum from 1 to %d is %d \n", n, sum);
-    return 0;
-}
-```
-
-The program was compiled and executed on the host system with:
-
-```bash
-gcc sum1ton.c -o sum1ton_result
-./sum1ton_result
-```
-
-The observed run used `N = 12`:
-
-```text
-Enter n value : 12
-Sum from 1 to 12 is 78
-```
-
-The mathematical result is:
-
-\[
-\frac{N(N+1)}{2} = \frac{12 \times 13}{2} = 78
-\]
-
-This agrees with the program output. The native compilation command above is reconstructed from a partially obscured screenshot, while the displayed execution result was visible.
-
-### 2.2 Cross-compiling for RISC-V with GCC
-
-A second experiment generated a program for the RISC-V target architecture. This experiment used a fixed input value of `N = 15`.
-
-```bash
-riscv64-unknown-elf-gcc -Ofast -mabi=lp64 -march=rv64i -o sum1ton.o sum1ton.c
-```
-
-The command options are:
-
-| Option | Description |
+| Abstraction | Purpose |
 |---|---|
-| `riscv64-unknown-elf-gcc` | GNU compiler configured for a RISC-V ELF target |
-| `-Ofast` | Enables aggressive compiler optimizations |
-| `-mabi=lp64` | Selects the LP64 ABI and data model |
-| `-march=rv64i` | Selects the RV64 base integer instruction set |
-| `-o sum1ton.o` | Sets the name of the output file |
+| API | Provides a source-level interface for accessing functions and libraries |
+| ABI | Defines binary-level rules that allow compiled programs to interact |
+| ISA | Specifies processor instructions and the architectural state visible to software |
+| RTL | Describes hardware behavior through register transfers and digital logic |
 
-Under the LP64 data model, `int` is 32 bits, while `long` and pointers are 64 bits. Although the output file has an `.o` extension, this command creates a linked executable because the `-c` option was not specified.
+An operating system can also provide a system-call ABI through which applications request kernel services. This is different from the normal function calling convention.
 
-### 2.3 Running the program with Spike
+The ISA describes the operations supported by a processor, whereas the ABI establishes common rules for using those operations when developing software.
 
-Spike is a functional RISC-V ISA simulator. The proxy kernel (`pk`) provides the runtime support needed to execute the application.
+### 1.2 Memory Organization and Register Structure
 
-The program was launched with:
+The RV64I architecture contains 32 general-purpose integer registers, numbered from `x0` to `x31`. Each register has a width of 64 bits, represented by XLEN = 64.
 
-```bash
-spike pk sum1ton.o
-```
+Register `x0` is permanently set to zero. The processor uses load and store instructions to transfer information between memory and registers.
 
-The observed output was:
-
-```text
-bbl loader
-Sum from 1 to 15 is 120
-```
-
-For `N = 15`, the expected result is:
-
-\[
-\frac{15 \times 16}{2} = 120
-\]
-
-The simulator output matches the calculated result, confirming the program's functional behavior for this input.
-
-### 2.4 Inspecting machine instructions with GNU Objdump
-
-GNU Objdump was used to examine the executable's disassembled instructions:
-
-```bash
-riscv64-unknown-elf-objdump -d sum1ton.o | less
-```
-
-The `-d` option disassembles executable sections. Piping the output to `less` makes it possible to inspect the listing page by page.
-
-The displayed ELF format, `elf64-littleriscv`, identifies the file as a 64-bit little-endian RISC-V ELF binary.
-
-A portion of the displayed `main` disassembly was:
-
-```asm
-100b0: 00021537  lui  a0,0x21
-100b4: ff010113  addi sp,sp,-16
-100b8: 07800613  li   a2,120
-100bc: 00f00593  li   a1,15
-100c0: 18050513  addi a0,a0,384
-100c4: 00113423  sd   ra,8(sp)
-100c8: 340000ef  jal  ra,10408 <printf>
-100cc: 00813083  ld   ra,8(sp)
-100d0: 00000513  li   a0,0
-100d4: 01010113  addi sp,sp,16
-100d8: 00008067  ret
-```
-
-The instructions shown include:
-
-| Instruction | Meaning |
-|---|---|
-| `lui` | Loads an upper immediate value |
-| `addi` | Adds an immediate value to a register |
-| `li` | Pseudo-instruction that loads an immediate |
-| `sd` | Stores a doubleword |
-| `ld` | Loads a doubleword |
-| `jal` | Jumps to an address and saves the return address |
-| `ret` | Pseudo-instruction used to return from a function |
-
-The displayed `main` routine loads the values 15 and 120 directly instead of performing a visible summation loop. This is consistent with compile-time constant folding for a calculation whose input is fixed. The exact fixed-input source code cannot be confirmed from the supplied screenshots.
-
-### 2.5 Understanding the LUI instruction
-
-`lui rd, immediate` is a U-type instruction. It places a 20-bit immediate in bits 31 through 12 of the result, sets the lower 12 bits to zero, and sign-extends the result to the register width in RV64.
-
-The U-type instruction fields are:
-
-| Bit positions | Field |
-|---|---|
-| 31–12 | Immediate value |
-| 11–7 | Destination register |
-| 6–0 | Opcode (`0110111`) |
-
-The disassembly contained this instruction pair:
-
-```asm
-lui  a0,0x21
-addi a0,a0,384
-```
-
-The `lui` instruction creates the value `0x21000`. The following `addi` adds `384`, which is `0x180` in hexadecimal. The resulting address is `0x21180`, which is used as the format-string address passed to `printf`.
-
-### 2.6 Interactive debugging with Spike
-
-Spike's debug mode was used to step through the program and inspect register contents.
-
-Start the simulator in debug mode:
-
-```bash
-spike -d pk sum1ton.o
-```
-
-At the Spike prompt, the following commands were used to run up to `main` on hart 0 and inspect selected registers:
-
-```text
-until pc 0 100b0
-reg 0 a0
-reg 0 a1
-reg 0 a2
-reg 0 sp
-```
-
-Pressing Enter at the prompt advances execution one instruction at a time.
-
-The recorded register values were:
-
-| Register | Before stepping | After stepping |
-|---|---|---|
-| `a0` | `0x1` | `0x21180` |
-| `a1` | `0x7f7e9b58` | `0xf` |
-| `a2` | `0x0` | `0x78` |
-| `sp` | `0x7f7e9b50` | `0x7f7e9b40` |
-
-After the instructions execute, the argument registers contain the format-string address, the value 15, and the result 120. The stack pointer moves down by 16 bytes to reserve space for the stack frame.
-
-This debugging exercise demonstrates architectural instruction execution and register-state changes. Spike is an ISA simulator; it does not model RTL pipeline timing or the timing of physical hardware.
-
-## 3. Integer Number Representation
-
-### 3.1 Data sizes
-
-The common data units used in the RV64 context are:
-
-| Data unit | Size in bits | Size in bytes |
+| Data unit | Bits | Bytes |
 |---|---:|---:|
 | Byte | 8 | 1 |
 | Halfword | 16 | 2 |
 | Word | 32 | 4 |
 | Doubleword | 64 | 8 |
 
-In RV64, `XLEN = 64`, which means the integer registers are 64 bits wide.
+RISC-V uses byte-addressable memory. Every memory byte has its own address, and larger data values occupy multiple consecutive addresses.
 
-### 3.2 Unsigned 64-bit values
+The following instruction demonstrates loading a 64-bit value from memory:
 
-An unsigned integer represented using `N` bits can hold values from zero through \(2^N - 1\).
+```assembly
+ld x8, 16(x23)
+```
 
-For an unsigned 64-bit value, the maximum is:
+The instruction components are:
 
-**18,446,744,073,709,551,615**
+- `x8` – Destination register (`rd`).
+- `x23` – Base address register (`rs1`).
+- `16` – Signed offset measured in bytes.
+- `ld` – Loads a 64-bit doubleword from memory.
 
-Its hexadecimal representation is:
+For example, if `x23 = 0`, the calculated memory address is 16. The processor reads eight consecutive bytes, from address 16 through address 23.
+
+In a little-endian system, the byte stored at the lowest memory address represents the least significant eight bits of the loaded value.
+
+For an array containing 64-bit elements, the address of an element at index `i` is calculated as:
 
 ```text
-0xFFFFFFFFFFFFFFFF
+Address = Base Address + 8 * i
 ```
 
-This bit pattern contains 64 binary ones. The decimal value above is the correct maximum unsigned 64-bit value; the decimal example shown in the lecture illustration was not the maximum.
+Therefore, an offset of 16 bytes accesses the third element when array indexing begins at zero. The zero address used in this example is only illustrative; real programs must access valid memory locations.
 
-### 3.3 Signed 64-bit values
+### 1.3 Load, Add and Store Operations
 
-A signed integer using two's-complement representation has the range:
+RISC-V follows a load-store architecture. Arithmetic operations are performed using register values, while memory is accessed explicitly through load and store instructions.
 
-\[
--2^{N-1} \text{ through } 2^{N-1}-1
-\]
+Consider the following instruction sequence:
 
-For a 64-bit signed integer, the important boundary values are:
-
-| Value | Decimal representation | Hexadecimal representation |
-|---|---:|---|
-| Maximum signed value | 9223372036854775807 | `0x7FFFFFFFFFFFFFFF` |
-| Minimum signed value | -9223372036854775808 | `0x8000000000000000` |
-| Negative one | -1 | `0xFFFFFFFFFFFFFFFF` |
-
-Two's complement allows the same binary adder hardware to be used for signed and unsigned addition. The interpretation of the result and the conditions used to identify overflow differ.
-
-### 3.4 Checking 64-bit integer limits
-
-The signed and unsigned limits were checked by compiling the corresponding C programs for RV64 and running them with Spike:
-
-```bash
-riscv64-unknown-elf-gcc -Ofast -mabi=lp64 -march=rv64i -o unsignedHighest.o unsignedHighest.c
-spike pk unsignedHighest.o
-
-riscv64-unknown-elf-gcc -Ofast -mabi=lp64 -march=rv64i -o signedHighest.o signedHighest.c
-spike pk signedHighest.o
+```assembly
+ld  x8, 16(x23)
+add x8, x24, x8
+sd  x8, 8(x23)
 ```
 
-The reported values were:
+The operations take place in the following order:
 
-| Data type | Limit checked | Observed value |
-|---|---|---:|
-| `unsigned long long int` | Maximum | 18446744073709551615 |
-| `signed long long int` | Maximum | 9223372036854775807 |
-| `signed long long int` | Minimum | -9223372036854775808 |
+1. The `ld` instruction retrieves a 64-bit value from memory.
+2. The `add` instruction adds the loaded value to the contents of `x24`.
+3. The `sd` instruction writes the resulting value into memory at the address represented by `x23 + 8`.
 
-All three observed values agree with the theoretical 64-bit limits. The exact source code for these two test programs was not visible in the supplied material, so it is not reproduced here.
+| Instruction | Format | Operation |
+|---|---|---|
+| `ld` | I-type | Reads a 64-bit value from memory |
+| `add` | R-type | Adds two register values modulo 2^64 |
+| `sd` | S-type | Writes a 64-bit register value into memory |
 
-## 4. Tools and Environment
+#### Instruction Encoding
 
-| Tool | Role in the experiments |
-|---|---|
-| GitHub Codespaces | Provided the Linux development environment |
-| GCC | Compiled the native C program |
-| RISC-V GNU GCC | Compiled the program for the RISC-V target |
-| GNU Objdump | Displayed the executable's machine instructions |
-| Spike | Simulated RISC-V architectural behavior and supported debugging |
-| Proxy kernel (`pk`) | Supplied application runtime support during Spike execution |
-| Vim | Used for editing source files |
+The base RV64I instructions discussed here use a 32-bit instruction encoding, even though the processor's integer registers are 64 bits wide.
 
-## 5. Learning Outcomes
+The instruction formats contain different fields depending on the operation being performed.
 
-By completing the Day 1 activities, the following concepts and practical skills were covered:
+| Format | Bits 31–25 | Bits 24–20 | Bits 19–15 | Bits 14–12 | Bits 11–7 | Bits 6–0 |
+|---|---|---|---|---|---|---|
+| R-type | funct7 | rs2 | rs1 | funct3 | rd | opcode |
+| I-type | imm[11:5] | imm[4:0] | rs1 | funct3 | rd | opcode |
+| S-type | imm[11:5] | rs2 | rs1 | funct3 | imm[4:0] | opcode |
 
-- Learned how the ISA, microarchitecture, RTL, synthesized logic and physical implementation relate to one another.
-- Practiced compiling and running a C program natively and for a RISC-V target.
-- Used Spike to run a RISC-V executable and check its functional output.
-- Examined disassembled machine instructions and considered the effect of compiler optimization.
-- Studied U-type instruction encoding and the operation of `lui`.
-- Used Spike debug commands to inspect the program counter, argument registers and stack pointer.
-- Reviewed signed and unsigned 64-bit integer ranges and verified their boundary values.
+- I-type instructions contain a 12-bit immediate value used by operations such as loads.
+- R-type instructions use two source registers and a destination register for arithmetic operations.
+- S-type instructions use two source registers and a split immediate field for store operations.
 
-## 6. Conclusion
+The opcode and function fields identify the instruction and help the processor decoder generate the required control signals.
 
-Day 1 provided an introduction to RISC-V and the software toolchain used to build and inspect programs for the architecture. The experiments connected C source code with compiled machine instructions and architectural register behavior. These concepts form a foundation for the next day's topics, which include the ABI, assembly-language function calls and processor verification.
+| Instruction | Opcode | funct3 | funct7 (where applicable) |
+|---|---|---|---|
+| `ld` | `0000011` | `011` | — |
+| `add` | `0110011` | `000` | `0000000` |
+| `sd` | `0100011` | `011` | — |
 
-## Acknowledgement
+The processor uses these fields to determine register-file operations, immediate generation, ALU functionality and memory access.
 
-The theoretical concepts and illustrations were based on VLSI System Design (VSD) training material. The practical work was documented through experiments carried out in GitHub Codespaces. Any redistribution of the original lecture illustrations should follow the applicable permissions.
+### 1.4 RISC-V ABI Register Mapping
+
+The RISC-V ABI assigns standard names to the 32 architectural registers. These names describe their conventional roles and do not represent additional physical registers.
+
+| Registers | ABI names | Usage | Preserved across calls? |
+|---|---|---|---|
+| x0 | zero | Constant zero | Immutable |
+| x1 | ra | Return address | No |
+| x2 | sp | Stack pointer | Yes |
+| x3 | gp | Global pointer | Fixed / unallocatable |
+| x4 | tp | Thread pointer | Fixed / unallocatable |
+| x5–x7 | t0–t2 | Temporary registers | No |
+| x8 | s0/fp | Saved register / optional frame pointer | Yes |
+| x9 | s1 | Saved register | Yes |
+| x10–x11 | a0–a1 | Function arguments and return values | No |
+| x12–x17 | a2–a7 | Function arguments | No |
+| x18–x27 | s2–s11 | Saved registers | Yes |
+| x28–x31 | t3–t6 | Temporary registers | No |
+
+**Important technical clarification:** Registers `t3` through `t6` are caller-saved temporary registers, not callee-saved registers.
+
+The calling convention separates registers into two main groups:
+
+- **Caller-saved registers:** A called function can modify these registers. The calling function must save any values that it needs after the function returns.
+- **Callee-saved registers:** If a function modifies these registers, it must restore their original values before returning.
+
+Under the standard LP64 calling convention, the stack pointer must be aligned to a 16-byte boundary when a procedure is entered and must remain aligned during execution.
 
 ---
 
-[Back to main repository](../README.md)
+## 2. Practical Implementation Using ABI Function Calls
+
+### 2.1 Implementing a Summation Algorithm Using Assembly
+
+The practical session introduced the use of assembly language for performing calculations inside a C application.
+
+The objective was to calculate the sum of natural numbers starting from 1 and ending at 9.
+
+The mathematical expression is:
+
+$$
+S = \sum_{i=1}^{9} i = \frac{9(9+1)}{2} = 45
+$$
+
+A loop-based approach can perform this calculation by following these steps:
+
+1. Initialize an accumulator with zero.
+2. Set the counter to the first natural number.
+3. Add the current counter value to the accumulator.
+4. Increment the counter.
+5. Continue until all numbers from 1 to 9 have been processed.
+6. Return or display the final sum.
+
+This explains the algorithm conceptually. The exact assembly implementation is not visible in the available lab screenshot.
+
+### 2.2 Connecting C Programs with Assembly Functions
+
+C and assembly can be combined within a single application. The C program handles the main application logic, while an assembly routine performs the required low-level operations.
+
+The RISC-V integer calling convention uses the following registers:
+
+- `a0`–`a7`: Used to pass up to eight integer arguments.
+- `a0`: Normally contains a single integer return value.
+- `ra`: Holds the return address during a conventional function call.
+
+The interaction between the C application and the assembly function can be represented as:
+
+```text
+Main C program
+       |
+       | Arguments in a0, a1, ...
+       v
+Assembly function
+       |
+       | Result in a0
+       v
+Main C program
+```
+
+For successful integration, the function declaration in C must match the assembly function's symbol name and calling convention.
+
+The assembly function must also follow the ABI rules, including preserving callee-saved registers and restoring the stack pointer if it creates a stack frame.
+
+The practical experiment used two source files:
+
+| File | Purpose |
+|---|---|
+| `1to9_custom.c` | Contains the main C application |
+| `load.S` | Contains the assembly routine linked with the C program |
+
+The `.S` file extension indicates assembly source that is processed by the C preprocessor before being assembled.
+
+### 2.3 Cross-Compilation, Linking and Spike Simulation
+
+The practical session used the following command to compile and link the C and assembly files:
+
+```bash
+riscv64-unknown-elf-gcc -Ofast -mabi=lp64 -march=rv64i -o 1to9_custom.o 1to9_custom.c load.S
+```
+
+The command options are explained below:
+
+| Option | Purpose |
+|---|---|
+| `riscv64-unknown-elf-gcc` | RISC-V GNU cross-compiler driver |
+| `-Ofast` | Enables aggressive compiler optimizations |
+| `-mabi=lp64` | Selects the LP64 integer ABI |
+| `-march=rv64i` | Specifies the RV64I base integer instruction set |
+| `-o 1to9_custom.o` | Specifies the output filename |
+
+The compiler driver processes the C source, assembles the assembly source and links the generated object files with the required runtime components.
+
+Although the output filename ends in `.o`, it is a linked executable because the `-c` option was not used.
+
+#### Running the Program Using Spike
+
+After compilation, the executable was run using the Spike RISC-V ISA simulator.
+
+```bash
+spike pk 1to9_custom.o
+```
+
+#### Observed Output
+
+```text
+bbl loader
+Sum of number from 1 to 9 is 45
+```
+
+The program produced the expected result of 45.
+
+This confirms that the C and assembly application executed successfully for the tested input.
+
+#### Inspecting the Executable Using Objdump
+
+The generated executable can be examined using the RISC-V disassembler:
+
+```bash
+riscv64-unknown-elf-objdump -d 1to9_custom.o | less
+```
+
+This command performs the following operations:
+
+- `riscv64-unknown-elf-objdump` – Starts the RISC-V executable inspection tool.
+- `-d` – Disassembles executable sections.
+- `1to9_custom.o` – Specifies the generated executable.
+- `| less` – Displays the output in a scrollable terminal view.
+
+Disassembly is useful for studying function calls, register usage, arithmetic operations, branch instructions and return operations.
+
+The available screenshot confirms that the disassembly command was executed, but does not display the complete instruction listing. Therefore, no particular instruction sequence or register trace is claimed as an observed result of this experiment.
+
+---
+
+## 3. Introduction to Basic Verification
+
+### 3.1 Functional Verification at the ISA Level
+
+The Spike simulation performed during the practical session provides an initial functional check of the compiled RISC-V application.
+
+The overall execution process can be represented as:
+
+```text
+C and assembly source files
+          |
+          v
+RISC-V compilation and linking
+          |
+          v
+RISC-V ELF executable
+          |
+          v
+Spike functional simulation
+          |
+          v
+Compare actual output with expected output
+```
+
+The test result is summarized below:
+
+| Test | Expected output | Observed output | Result |
+|---|---:|---:|---|
+| Sum from 1 to 9 | 45 | 45 | Pass |
+
+The matching output demonstrates correct execution for this particular test case.
+
+However, a single successful test does not establish complete verification of the application or processor.
+
+### 3.2 Connection Between ISA Simulation and RTL Verification
+
+Spike is an instruction set simulator that models the architectural behavior of RISC-V instructions.
+
+RTL simulation is different because it evaluates a particular hardware design. It examines clock-driven state changes, datapath operations, control logic and other implementation-specific behavior.
+
+A processor verification environment can use an ISA simulator as a reference model. The same program can be executed on both the reference model and the RTL processor, and their architectural results can be compared.
+
+Such comparisons may include:
+
+- Register updates.
+- Memory read and write operations.
+- Program counter changes.
+- Instruction execution results.
+
+The RTL verification environment must support the executable's instruction set, memory map and runtime requirements.
+
+The main verification levels are:
+
+| Verification level | Purpose |
+|---|---|
+| ISA simulation | Checks the architectural behavior of instructions and programs |
+| RTL simulation | Evaluates the behavior of a specific hardware implementation |
+| Gate-level simulation | Checks the synthesized gate-level netlist through simulation |
+| Static Timing Analysis | Evaluates timing constraints without requiring functional simulation stimulus |
+
+**Progress status:** The available lab evidence confirms successful C and assembly compilation, linking and Spike simulation. A separate RTL processor verification experiment is not demonstrated by the supplied material and is therefore not marked as completed.
+
+---
+
+## Tools Used
+
+| Tool | Purpose |
+|---|---|
+| GitHub Codespaces | Provides the Linux-based development environment |
+| RISC-V GNU GCC | Compiles C and assembly programs for RISC-V |
+| RISC-V GNU Objdump | Converts executable machine instructions into assembly listings |
+| Spike | Simulates RISC-V instruction set behavior |
+| RISC-V Proxy Kernel (pk) | Provides runtime support for application execution |
+| GitHub | Maintains source code and project documentation |
+
+## Learning Outcomes
+
+After completing Day 2, the following concepts and practical skills were covered:
+
+- Learned the differences between API, ABI, ISA and RTL.
+- Understood the RV64 integer register organization and memory addressing.
+- Studied byte, halfword, word and doubleword data sizes.
+- Learned base-plus-offset addressing and 64-bit load/store operations.
+- Examined RISC-V I-type, R-type and S-type instruction formats.
+- Understood ABI register names and their responsibilities.
+- Studied function argument passing, return values and caller/callee register preservation.
+- Practiced combining C source files with assembly routines.
+- Used the RISC-V GNU toolchain to compile and link a mixed-language application.
+- Executed the generated program using the Spike simulator.
+- Confirmed the expected summation result through functional simulation.
+- Understood how ISA-level simulation differs from RTL and gate-level verification.
+
+## Conclusion
+
+Day 2 provided an understanding of how software communicates with processor hardware through the Application Binary Interface. The session covered RISC-V register conventions, memory organization, instruction encoding and function calling rules.
+
+The practical C and assembly integration experiment demonstrated the compilation and linking of multiple source files into a RISC-V executable. Execution through Spike produced the expected summation result of 45.
+
+These concepts establish a foundation for understanding processor architecture, assembly programming, ABI-compliant software development and further RTL verification activities.
+
+## Acknowledgement
+
+This documentation is based on the VSDIAT RISC-V Chip Design Training. The theoretical concepts are associated with the training material provided by VLSI System Design (VSD). The practical experiment was performed in the GitHub Codespaces environment.
+
+---
